@@ -1136,19 +1136,32 @@ test('Vercel serverless entrypoint, vercel.json rewrites, pre-parsed req.body, a
   assert.equal(vercelApiHandler, serverDefaultHandler);
 
   const vercelConfig = JSON.parse(fs.readFileSync('vercel.json', 'utf8'));
+  assert.equal(vercelConfig.framework, 'vite');
+  assert.equal(vercelConfig.buildCommand, 'npm run build');
+  assert.equal(vercelConfig.outputDirectory, 'dist');
   assert.ok(Array.isArray(vercelConfig.rewrites));
   assert.equal(vercelConfig.rewrites[0].source, '/api/(.*)');
   assert.match(vercelConfig.rewrites[0].destination, /\/api\/index/);
 
-  // SPA rewrite matches /, /track, /owner, /owner/dashboard while keeping /src/* and /styles.css intact
+  // SPA rewrite matches /, /track, /owner, /owner/dashboard while excluding /api/*, /assets/*, .js, .css, .png, .svg
   const spaRule = vercelConfig.rewrites[vercelConfig.rewrites.length - 1];
   assert.equal(spaRule.destination, '/index.html');
+  const spaRegex = new RegExp(`^${spaRule.source}$`);
+  for (const spaPath of ['/', '/track', '/owner', '/owner/dashboard', '/owner/forgot-password']) {
+    assert.equal(spaRegex.test(spaPath), true, `Expected SPA rule to match ${spaPath}`);
+  }
+  for (const assetOrApi of ['/api/menu', '/assets/index-123.js', '/assets/style.css', '/styles.css', '/logo.png', '/icon.svg']) {
+    assert.equal(spaRegex.test(assetOrApi), false, `Expected SPA rule NOT to match ${assetOrApi}`);
+  }
 
   const mock = createMockSupabaseFetch();
   const handler = createRequestHandler({
     env: createMockSupabaseEnv(),
     fetchImpl: mock.fetchImpl,
   });
+
+  const missingAssetRes = await invokeHandler(handler, { url: '/assets/does-not-exist.js' });
+  assert.equal(missingAssetRes.status, 404);
 
   // Rewritten /api/menu via __vercel_path
   const menuRes = await invokeHandler(handler, {

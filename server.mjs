@@ -703,6 +703,7 @@ export function createRequestHandler(options = {}) {
         return;
       }
 
+      const assetExtPattern = /\.(js|mjs|css|png|jpg|jpeg|gif|svg|ico|webp|woff|woff2|ttf|json|map)$/i;
       let filePath = path.join(__dirname, urlPath === '/' ? 'index.html' : urlPath);
 
       if (!filePath.startsWith(__dirname)) {
@@ -714,9 +715,19 @@ export function createRequestHandler(options = {}) {
       try {
         const stats = await fs.promises.stat(filePath);
         if (!stats.isFile()) {
+          if (assetExtPattern.test(urlPath)) {
+            res.writeHead(404, { 'Content-Type': 'text/plain' });
+            res.end('Not Found');
+            return;
+          }
           filePath = path.join(__dirname, 'index.html');
         }
       } catch {
+        if (assetExtPattern.test(urlPath)) {
+          res.writeHead(404, { 'Content-Type': 'text/plain' });
+          res.end('Not Found');
+          return;
+        }
         filePath = path.join(__dirname, 'index.html');
       }
 
