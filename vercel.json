@@ -1,0 +1,29 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index?__vercel_path=/api/$1"
+    },
+    {
+      "source": "/supabase/(.*)",
+      "destination": "/api/index?__vercel_path=/supabase/$1"
+    },
+    {
+      "source": "/tests/(.*)",
+      "destination": "/api/index?__vercel_path=/tests/$1"
+    },
+    {
+      "source": "/src/server/(.*)",
+      "destination": "/api/index?__vercel_path=/src/server/$1"
+    },
+    {
+      "source": "/\\.env(.*)",
+      "destination": "/api/index?__vercel_path=/.env$1"
+    },
+    {
+      "source": "/((?!api/|src/|styles\\.css$|index\\.html$|favicon).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

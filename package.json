@@ -1,0 +1,15 @@
+{
+  "name": "tch-cafe-app",
+  "version": "1.0.0",
+  "description": "TCH & CAFÉ (The Cake House, Pune) - Responsive Ordering, Tracking & Owner Management Web App",
+  "type": "module",
+  "main": "server.mjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test tests/app.test.mjs"
+  }
+}
