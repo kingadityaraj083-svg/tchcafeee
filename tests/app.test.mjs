@@ -26,6 +26,7 @@ import serverDefaultHandler, {
 import vercelApiHandler from '../api/index.mjs';
 import {
   OWNER_UPI_ID,
+  buildUpiAppLinks,
   buildUpiPaymentUrl,
   isOnlineRazorpayMethod,
 } from '../src/utils/razorpay.js';
@@ -974,10 +975,22 @@ test('production Razorpay endpoints reject unconfigured keys and verify live HMA
   });
   assert.equal(noSimRes.status, 503);
 
-  // Direct UPI redirect with paytm.s1vp2re@pty prefills dynamic total while removing all other payment methods
+  // Direct UPI app schemes (GPay, PhonePe, Paytm, Other UPI App) with properly URL-encoded parameters
   assert.equal(OWNER_UPI_ID, 'paytm.s1vp2re@pty');
-  const upiUrlParcel = buildUpiPaymentUrl({ amountInr: 90, transactionNote: 'TCH Order - Neha' });
-  assert.match(upiUrlParcel, /^upi:\/\/pay\?pa=paytm\.s1vp2re@pty&/);
+  const upiLinks150 = buildUpiAppLinks({ amountInr: 150, transactionNote: 'TCH Order 101' });
+  const gpayLink = upiLinks150.find((l) => l.id === 'gpay');
+  const phonepeLink = upiLinks150.find((l) => l.id === 'phonepe');
+  const paytmLink = upiLinks150.find((l) => l.id === 'paytm');
+  const otherUpiLink = upiLinks150.find((l) => l.id === 'upi');
+
+  assert.match(gpayLink.url, /^tez:\/\/upi\/pay\?pa=paytm\.s1vp2re%40pty&pn=TCH%20%26%20CAF%C3%89&am=150\.00&cu=INR&tn=TCH%20Order%20101$/);
+  assert.match(gpayLink.fallbackUrl, /^gpay:\/\/upi\/pay\?/);
+  assert.match(phonepeLink.url, /^phonepe:\/\/pay\?pa=paytm\.s1vp2re%40pty&pn=TCH%20%26%20CAF%C3%89&am=150\.00&cu=INR&tn=TCH%20Order%20101$/);
+  assert.match(paytmLink.url, /^paytmmp:\/\/pay\?pa=paytm\.s1vp2re%40pty&pn=TCH%20%26%20CAF%C3%89&am=150\.00&cu=INR&tn=TCH%20Order%20101$/);
+  assert.match(otherUpiLink.url, /^upi:\/\/pay\?pa=paytm\.s1vp2re%40pty&pn=TCH%20%26%20CAF%C3%89&am=150\.00&cu=INR&tn=TCH%20Order%20101$/);
+
+  const upiUrlParcel = buildUpiPaymentUrl({ app: 'phonepe', amountInr: 90, transactionNote: 'TCH Order - Neha' });
+  assert.match(upiUrlParcel, /^phonepe:\/\/pay\?/);
   assert.match(upiUrlParcel, /&am=90\.00&cu=INR/);
 
   const upiDrawerHtml = renderCartDrawer({
@@ -1001,12 +1014,19 @@ test('production Razorpay endpoints reject unconfigured keys and verify live HMA
       applyParcelFee: true,
       parcelCount: 1,
       paymentMethod: 'UPI',
+      selectedUpiApp: 'phonepe',
     },
     razorpayConfig: { configured: false, mode: 'unavailable', keyId: '' },
   });
   assert.match(upiDrawerHtml, /paytm\.s1vp2re@pty/);
-  assert.match(upiDrawerHtml, /data-upi-url="upi:\/\/pay\?pa=paytm\.s1vp2re@pty&amp;pn=TCH%20CAFE&amp;am=90\.00&amp;cu=INR/);
-  assert.match(upiDrawerHtml, /Pay ₹90 via UPI/);
+  assert.match(upiDrawerHtml, /Google Pay \(GPay\)/);
+  assert.match(upiDrawerHtml, /PhonePe/);
+  assert.match(upiDrawerHtml, /Paytm/);
+  assert.match(upiDrawerHtml, /Other UPI App/);
+  assert.match(upiDrawerHtml, /data-action="copy-upi-details"/);
+  assert.match(upiDrawerHtml, /Copy UPI ID &amp; ₹90\.00/);
+  assert.match(upiDrawerHtml, /data-upi-url="phonepe:\/\/pay\?pa=paytm\.s1vp2re%40pty&amp;pn=TCH%20%26%20CAF%C3%89&amp;am=90\.00&amp;cu=INR/);
+  assert.match(upiDrawerHtml, /Pay ₹90 via PhonePe/);
   assert.match(upiDrawerHtml, /Items Subtotal[\s\S]*₹80/);
   assert.match(upiDrawerHtml, /Parcel Fee \(1 × ₹10\)[\s\S]*₹10/);
   assert.match(upiDrawerHtml, /Total Payable[\s\S]*₹90/);
@@ -1028,7 +1048,7 @@ test('production Razorpay endpoints reject unconfigured keys and verify live HMA
   assert.equal(unverifiedUpiOrder.status, 503);
   assert.equal(mock.state.orderRows.length, 0);
 
-  // When payment awaits verification, CartDrawer shows the UPI App Opened — Order Not Sent Yet notice
+  // When payment awaits verification, CartDrawer shows the Opened notice with all 4 UPI app links + GPay fallback
   const pendingNoticeHtml = renderCartDrawer({
     isOpen: true,
     cart: [
@@ -1050,12 +1070,23 @@ test('production Razorpay endpoints reject unconfigured keys and verify live HMA
       applyParcelFee: true,
       parcelCount: 1,
       paymentMethod: 'UPI',
+      selectedUpiApp: 'gpay',
     },
-    upiPendingNotice: { total: 90, upiUrl: upiUrlParcel },
+    upiPendingNotice: {
+      total: 90,
+      appLabel: 'Google Pay (GPay)',
+      upiUrl: gpayLink.url,
+      fallbackUrl: gpayLink.fallbackUrl,
+      appLinks: buildUpiAppLinks({ amountInr: 90, transactionNote: 'TCH Order' }),
+    },
     razorpayConfig: { configured: false, mode: 'unavailable', keyId: '' },
   });
-  assert.match(pendingNoticeHtml, /UPI App Opened — Order Not Sent Yet/);
-  assert.match(pendingNoticeHtml, /Reopen UPI App \(₹90\)/);
+  assert.match(pendingNoticeHtml, /Google Pay \(GPay\) Opened — Order Not Sent Yet/);
+  assert.match(pendingNoticeHtml, /href="tez:\/\/upi\/pay\?/);
+  assert.match(pendingNoticeHtml, /href="gpay:\/\/upi\/pay\?/);
+  assert.match(pendingNoticeHtml, /href="phonepe:\/\/pay\?/);
+  assert.match(pendingNoticeHtml, /href="paytmmp:\/\/pay\?/);
+  assert.match(pendingNoticeHtml, /href="upi:\/\/pay\?/);
 
   // With production keys: creates Razorpay order from server-computed total and requires valid signature on /api/orders
   const prodSecret = 'rzp_prod_secret_xyz';

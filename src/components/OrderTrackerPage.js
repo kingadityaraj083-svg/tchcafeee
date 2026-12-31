@@ -1,7 +1,7 @@
 import { ORDER_STATUSES } from '../data/menu.js';
 import { escapeHtml, formatDateTime, formatINR } from '../utils/format.js';
 import { icons } from '../utils/icons.js';
-import { OWNER_UPI_ID, buildUpiPaymentUrl } from '../utils/razorpay.js';
+import { OWNER_UPI_ID, buildUpiAppLinks } from '../utils/razorpay.js';
 
 function statusBadgeClass(status) {
   switch (status) {
@@ -218,22 +218,45 @@ function renderActiveOrderTracker(order, socialLinks) {
             </div>
             ${
               order.paymentMethod === 'UPI' && order.paymentStatus === 'Pending'
-                ? `
-                  <div style="margin-top:4px; padding-top:8px; border-top:1px dashed var(--border-warm); display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                    <span style="font-size:0.8rem; color: var(--cocoa-muted);">UPI ID: <strong>${escapeHtml(OWNER_UPI_ID)}</strong></span>
-                    <a
-                      href="${escapeHtml(
-                        buildUpiPaymentUrl({
-                          amountInr: order.total,
-                          transactionNote: `Order ${order.id} - TCH & CAFE`,
-                        })
-                      )}"
-                      class="btn btn-primary btn-sm"
-                    >
-                      Pay ${formatINR(order.total)} via UPI &rarr;
-                    </a>
-                  </div>
-                `
+                ? (() => {
+                    const formattedOrderAmt = Math.max(0, Number(order.total) || 0).toFixed(2);
+                    const trackerLinks = buildUpiAppLinks({
+                      amountInr: order.total,
+                      transactionNote: `Order ${order.id} - TCH & CAFÉ`,
+                    });
+                    return `
+                      <div style="margin-top:4px; padding-top:8px; border-top:1px dashed var(--border-warm); display:grid; gap:8px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                          <span style="font-size:0.8rem; color: var(--cocoa-muted);">UPI ID: <strong>${escapeHtml(OWNER_UPI_ID)}</strong></span>
+                          <button
+                            type="button"
+                            class="btn btn-outline btn-sm"
+                            style="padding:4px 9px; font-size:0.76rem;"
+                            data-action="copy-upi-details"
+                            data-upi-id="${escapeHtml(OWNER_UPI_ID)}"
+                            data-amount="${escapeHtml(formattedOrderAmt)}"
+                          >
+                            Copy UPI ID &amp; ₹${escapeHtml(formattedOrderAmt)}
+                          </button>
+                        </div>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                          ${trackerLinks
+                            .map(
+                              (linkItem) => `
+                                <a
+                                  href="${escapeHtml(linkItem.url)}"
+                                  class="btn btn-primary btn-sm"
+                                  style="padding:6px 10px; font-size:0.78rem;"
+                                >
+                                  ${escapeHtml(linkItem.shortLabel)}
+                                </a>
+                              `
+                            )
+                            .join('')}
+                        </div>
+                      </div>
+                    `;
+                  })()
                 : ''
             }
             ${

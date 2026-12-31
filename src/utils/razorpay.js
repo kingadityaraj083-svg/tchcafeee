@@ -1,30 +1,88 @@
 export const OWNER_UPI_ID = 'paytm.s1vp2re@pty';
-export const OWNER_UPI_NAME = 'TCH CAFE';
+export const OWNER_UPI_NAME = 'TCH & CAFÉ';
 const RAZORPAY_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
 
+export const UPI_APPS = [
+  {
+    id: 'gpay',
+    label: 'Google Pay (GPay)',
+    shortLabel: 'Google Pay',
+    scheme: 'tez://upi/pay',
+    fallbackScheme: 'gpay://upi/pay',
+  },
+  {
+    id: 'phonepe',
+    label: 'PhonePe',
+    shortLabel: 'PhonePe',
+    scheme: 'phonepe://pay',
+  },
+  {
+    id: 'paytm',
+    label: 'Paytm',
+    shortLabel: 'Paytm',
+    scheme: 'paytmmp://pay',
+  },
+  {
+    id: 'upi',
+    label: 'Other UPI App',
+    shortLabel: 'Other UPI App',
+    scheme: 'upi://pay',
+  },
+];
+
+export function getUpiAppOption(appId = 'gpay') {
+  return UPI_APPS.find((entry) => entry.id === appId) || UPI_APPS[UPI_APPS.length - 1];
+}
+
 export function buildUpiPaymentUrl({
+  app = 'upi',
+  scheme = '',
   upiId = OWNER_UPI_ID,
   payeeName = OWNER_UPI_NAME,
   amountInr = 0,
-  transactionNote = 'TCH Cafe Order',
+  transactionNote = 'TCH & CAFÉ Order',
 } = {}) {
+  const appCfg = getUpiAppOption(app);
+  const targetScheme = String(scheme || appCfg.scheme || 'upi://pay').trim();
   const amount = Math.max(0, Number(amountInr) || 0).toFixed(2);
-  const cleanName = String(payeeName || OWNER_UPI_NAME)
-    .replace(/[^a-zA-Z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  const cleanNote = String(transactionNote || 'TCH Cafe Order')
-    .replace(/[^a-zA-Z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const params = new URLSearchParams({
+    pa: String(upiId || OWNER_UPI_ID).trim(),
+    pn: String(payeeName || OWNER_UPI_NAME).trim() || OWNER_UPI_NAME,
+    am: amount,
+    cu: 'INR',
+    tn: String(transactionNote || 'TCH & CAFÉ Order').trim() || 'TCH & CAFÉ Order',
+  });
 
-  return (
-    `upi://pay?pa=${encodeURIComponent(upiId).replace(/%40/g, '@')}` +
-    `&pn=${encodeURIComponent(cleanName)}` +
-    `&am=${encodeURIComponent(amount)}` +
-    `&cu=INR` +
-    `&tn=${encodeURIComponent(cleanNote)}`
-  );
+  return `${targetScheme}?${params.toString().replace(/\+/g, '%20')}`;
+}
+
+export function buildUpiAppLinks({
+  upiId = OWNER_UPI_ID,
+  payeeName = OWNER_UPI_NAME,
+  amountInr = 0,
+  transactionNote = 'TCH & CAFÉ Order',
+} = {}) {
+  return UPI_APPS.map((appCfg) => ({
+    ...appCfg,
+    url: buildUpiPaymentUrl({
+      app: appCfg.id,
+      scheme: appCfg.scheme,
+      upiId,
+      payeeName,
+      amountInr,
+      transactionNote,
+    }),
+    fallbackUrl: appCfg.fallbackScheme
+      ? buildUpiPaymentUrl({
+          app: appCfg.id,
+          scheme: appCfg.fallbackScheme,
+          upiId,
+          payeeName,
+          amountInr,
+          transactionNote,
+        })
+      : '',
+  }));
 }
 
 export function isOnlineRazorpayMethod(paymentMethod) {
@@ -117,6 +175,7 @@ export async function openLiveRazorpayCheckout({
   customerName,
   customerPhone,
   paymentMethod,
+  preferredUpiApp = 'gpay',
 }) {
   const RazorpayCtor = await loadRazorpayScript();
 
@@ -128,6 +187,24 @@ export async function openLiveRazorpayCheckout({
         ? { card: true }
         : undefined;
 
+    const upiFlowConfig =
+      paymentMethod === 'UPI'
+        ? {
+            config: {
+              display: {
+                blocks: {
+                  upi_apps: {
+                    name: `Pay via ${getUpiAppOption(preferredUpiApp).shortLabel}`,
+                    instruments: [{ method: 'upi' }],
+                  },
+                },
+                sequence: ['block.upi_apps'],
+                preferences: { show_default_blocks: true },
+              },
+            },
+          }
+        : {};
+
     const rzp = new RazorpayCtor({
       key: keyId,
       amount: order.amount,
@@ -138,8 +215,10 @@ export async function openLiveRazorpayCheckout({
       prefill: {
         name: customerName || '',
         contact: customerPhone || '',
+        ...(paymentMethod === 'UPI' ? { method: 'upi' } : {}),
       },
       ...(methodHint ? { method: methodHint } : {}),
+      ...upiFlowConfig,
       theme: {
         color: '#B8512A',
       },

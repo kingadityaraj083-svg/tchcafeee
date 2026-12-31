@@ -1,7 +1,11 @@
 import { CAFE_TABLES, PARCEL_FEE } from '../data/menu.js';
 import { computeCartTotals, escapeHtml, formatINR } from '../utils/format.js';
 import { icons } from '../utils/icons.js';
-import { OWNER_UPI_ID, buildUpiPaymentUrl } from '../utils/razorpay.js';
+import {
+  OWNER_UPI_ID,
+  buildUpiAppLinks,
+  getUpiAppOption,
+} from '../utils/razorpay.js';
 
 export function renderCartDrawer({
   isOpen,
@@ -255,15 +259,22 @@ export function renderCartDrawer({
                   }
 
                   ${(() => {
-                    const upiUrl = buildUpiPaymentUrl({
+                    const formattedAmount = Math.max(0, Number(totals.total) || 0).toFixed(2);
+                    const transactionNote = checkoutForm.customerName.trim()
+                      ? `TCH & CAFÉ Order - ${checkoutForm.customerName.trim()}`
+                      : 'TCH & CAFÉ Order';
+                    const appLinks = buildUpiAppLinks({
                       amountInr: totals.total,
-                      transactionNote: checkoutForm.customerName.trim()
-                        ? `TCH Order - ${checkoutForm.customerName.trim()}`
-                        : 'TCH & CAFE Order',
+                      transactionNote,
                     });
+                    const selectedAppId = checkoutForm.selectedUpiApp || 'gpay';
+                    const selectedLink =
+                      appLinks.find((item) => item.id === selectedAppId) || appLinks[0];
+                    const selectedAppMeta = getUpiAppOption(selectedLink.id);
+
                     return `
                       <div>
-                        <span class="form-label">Payment Method</span>
+                        <span class="form-label">Choose Preferred UPI App</span>
                         <div class="parcel-rule-box" style="margin-top:0;">
                           <div class="parcel-toggle-row">
                             <span>Direct UPI Payment</span>
@@ -271,8 +282,50 @@ export function renderCartDrawer({
                               ${escapeHtml(OWNER_UPI_ID)}
                             </span>
                           </div>
+
+                          <div class="upi-app-grid" role="radiogroup" aria-label="Select UPI App">
+                            ${appLinks
+                              .map((appLink) => {
+                                const isSelected = selectedLink.id === appLink.id;
+                                return `
+                                  <button
+                                    type="button"
+                                    class="upi-app-btn ${isSelected ? 'active' : ''}"
+                                    data-action="select-upi-app"
+                                    data-upi-app="${escapeHtml(appLink.id)}"
+                                    data-upi-url="${escapeHtml(appLink.url)}"
+                                    role="radio"
+                                    aria-checked="${isSelected ? 'true' : 'false'}"
+                                  >
+                                    <span>${escapeHtml(appLink.label)}</span>
+                                  </button>
+                                `;
+                              })
+                              .join('')}
+                          </div>
+
                           <div class="rzp-checkout-note" style="margin-top:2px;">
-                            Redirects directly to your UPI app with <strong>${formatINR(totals.total)}</strong> prefilled.
+                            ${
+                              razorpayConfig?.configured
+                                ? `Selected: <strong>${escapeHtml(selectedAppMeta.label)}</strong> • Opens Razorpay UPI Checkout with <strong>${formatINR(totals.total)}</strong>.`
+                                : `Selected: <strong>${escapeHtml(selectedAppMeta.label)}</strong> • Opens directly in ${escapeHtml(selectedAppMeta.shortLabel)} with <strong>₹${escapeHtml(formattedAmount)}</strong> prefilled.`
+                            }
+                          </div>
+
+                          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:4px; padding-top:8px; border-top:1px dashed var(--border-warm);">
+                            <span style="font-size:0.76rem; color: var(--cocoa-muted);">
+                              On desktop or missing app? Copy UPI ID &amp; ₹${escapeHtml(formattedAmount)}:
+                            </span>
+                            <button
+                              type="button"
+                              class="btn btn-outline btn-sm"
+                              style="padding:4px 10px; font-size:0.76rem;"
+                              data-action="copy-upi-details"
+                              data-upi-id="${escapeHtml(OWNER_UPI_ID)}"
+                              data-amount="${escapeHtml(formattedAmount)}"
+                            >
+                              Copy UPI ID &amp; ₹${escapeHtml(formattedAmount)}
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -300,18 +353,49 @@ export function renderCartDrawer({
                               style="background: var(--amber-bg); border:1px solid rgba(154,90,10,0.35); border-radius: var(--radius-sm); padding:10px 12px; font-size:0.83rem; color: var(--espresso);"
                             >
                               <div style="font-weight:800; color: var(--amber); margin-bottom:4px;">
-                                UPI App Opened — Order Not Sent Yet
+                                ${escapeHtml(upiPendingNotice.appLabel)} Opened — Order Not Sent Yet
                               </div>
                               <p style="margin:0 0 8px; line-height:1.4;">
-                                Orders are only created and sent to the Owner Dashboard after payment confirmation is verified. Static UPI redirects cannot report confirmation back automatically unless Razorpay API verification is active.
+                                Orders are only created and sent to the Owner Dashboard after payment confirmation is verified. Try another UPI app directly or copy the UPI ID &amp; amount below if you are on desktop:
                               </p>
-                              <a
-                                href="${escapeHtml(upiPendingNotice.upiUrl)}"
+                              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                                ${(upiPendingNotice.appLinks || appLinks)
+                                  .map(
+                                    (linkItem) => `
+                                      <a
+                                        href="${escapeHtml(linkItem.url)}"
+                                        class="btn btn-outline btn-sm"
+                                        style="padding:5px 9px; font-size:0.78rem;"
+                                      >
+                                        ${escapeHtml(linkItem.shortLabel)}
+                                      </a>
+                                    `
+                                  )
+                                  .join('')}
+                                ${
+                                  upiPendingNotice.fallbackUrl
+                                    ? `
+                                      <a
+                                        href="${escapeHtml(upiPendingNotice.fallbackUrl)}"
+                                        class="btn btn-outline btn-sm"
+                                        style="padding:5px 9px; font-size:0.78rem;"
+                                      >
+                                        GPay (gpay://)
+                                      </a>
+                                    `
+                                    : ''
+                                }
+                              </div>
+                              <button
+                                type="button"
                                 class="btn btn-outline btn-sm"
-                                style="display:inline-flex;"
+                                style="padding:5px 10px; font-size:0.78rem;"
+                                data-action="copy-upi-details"
+                                data-upi-id="${escapeHtml(OWNER_UPI_ID)}"
+                                data-amount="${escapeHtml(formattedAmount)}"
                               >
-                                Reopen UPI App (${formatINR(upiPendingNotice.total)}) &rarr;
-                              </a>
+                                Copy UPI ID (${escapeHtml(OWNER_UPI_ID)}) &amp; ₹${escapeHtml(formattedAmount)}
+                              </button>
                             </div>
                           `
                           : ''
@@ -320,13 +404,15 @@ export function renderCartDrawer({
                       <button
                         type="submit"
                         class="btn btn-primary btn-full"
-                        data-upi-url="${escapeHtml(upiUrl)}"
+                        data-upi-app="${escapeHtml(selectedLink.id)}"
+                        data-upi-url="${escapeHtml(selectedLink.url)}"
+                        ${selectedLink.fallbackUrl ? `data-upi-fallback-url="${escapeHtml(selectedLink.fallbackUrl)}"` : ''}
                         ${paymentBusy ? 'disabled' : ''}
                       >
                         ${
                           paymentBusy
                             ? 'Waiting for Payment Verification...'
-                            : `Pay ${formatINR(totals.total)} via UPI &rarr;`
+                            : `Pay ${formatINR(totals.total)} via ${escapeHtml(selectedAppMeta.shortLabel)} &rarr;`
                         }
                       </button>
                     `;

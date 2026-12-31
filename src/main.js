@@ -11,9 +11,12 @@ import {
   validateResetToken,
 } from './utils/authApi.js';
 import {
+  OWNER_UPI_ID,
+  buildUpiAppLinks,
   buildUpiPaymentUrl,
   createServerRazorpayOrder,
   fetchRazorpayConfig,
+  getUpiAppOption,
   openLiveRazorpayCheckout,
 } from './utils/razorpay.js';
 import {
@@ -123,6 +126,7 @@ const ui = {
     applyParcelFee: true,
     parcelCount: 1,
     paymentMethod: 'UPI',
+    selectedUpiApp: 'gpay',
   },
   razorpayConfig: { configured: false, mode: 'unavailable', keyId: '' },
   paymentBusy: false,
@@ -639,6 +643,29 @@ appRoot.addEventListener('click', (e) => {
       break;
     }
 
+    case 'select-upi-app': {
+      const appId = target.dataset.upiApp || 'gpay';
+      ui.checkoutForm.selectedUpiApp = appId;
+      ui.upiPendingNotice = null;
+      render();
+      break;
+    }
+
+    case 'copy-upi-details': {
+      const upiId = target.dataset.upiId || OWNER_UPI_ID;
+      const amount = target.dataset.amount || '0.00';
+      const copyPayload = `UPI ID: ${upiId} | Amount: ₹${amount}`;
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(copyPayload)
+          .then(() => showToast(`Copied UPI ID (${upiId}) & ₹${amount}`))
+          .catch(() => showToast(`UPI ID: ${upiId} • Amount: ₹${amount}`));
+      } else {
+        showToast(`UPI ID: ${upiId} • Amount: ₹${amount}`);
+      }
+      break;
+    }
+
     case 'select-tracked-order': {
       const orderId = target.dataset.orderId;
       refreshTrackedOrder(orderId);
@@ -1030,17 +1057,35 @@ appRoot.addEventListener('submit', async (e) => {
       applyParcelFee: ui.checkoutForm.applyParcelFee,
       parcelCount: ui.checkoutForm.parcelCount,
     });
-    const upiUrl = buildUpiPaymentUrl({
+    const selectedAppId = ui.checkoutForm.selectedUpiApp || 'gpay';
+    const selectedAppMeta = getUpiAppOption(selectedAppId);
+    const txNote = `TCH & CAFÉ Order - ${ui.checkoutForm.customerName.trim()}`;
+    const appLinks = buildUpiAppLinks({
       amountInr: totals.total,
-      transactionNote: `TCH Cafe Order ${ui.checkoutForm.customerName.trim()}`,
+      transactionNote: txNote,
     });
+    const selectedLink = appLinks.find((item) => item.id === selectedAppId) || appLinks[0];
+    const upiUrl =
+      selectedLink?.url ||
+      buildUpiPaymentUrl({
+        app: selectedAppId,
+        amountInr: totals.total,
+        transactionNote: txNote,
+      });
 
     if (!ui.razorpayConfig?.configured) {
       // Do NOT submit order to /api/orders without verified payment confirmation
       triggerUpiRedirect(upiUrl);
-      ui.upiPendingNotice = { total: totals.total, upiUrl };
+      ui.upiPendingNotice = {
+        total: totals.total,
+        appId: selectedAppMeta.id,
+        appLabel: selectedAppMeta.label,
+        upiUrl,
+        fallbackUrl: selectedLink?.fallbackUrl || '',
+        appLinks,
+      };
       showToast(
-        `Opened UPI app for ${formatINR(totals.total)}. Order will submit only after verified payment.`
+        `Opened ${selectedAppMeta.shortLabel} for ₹${totals.total.toFixed(2)}. Order will submit only after verified payment.`
       );
       render();
       return;
@@ -1072,6 +1117,7 @@ appRoot.addEventListener('submit', async (e) => {
         customerName: ui.checkoutForm.customerName.trim(),
         customerPhone: ui.checkoutForm.customerPhone.trim(),
         paymentMethod: 'UPI',
+        preferredUpiApp: selectedAppId,
       });
 
       await submitFinalOrder({
